@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "turbofan-tip-vib"
+version = "0.1.0"
+description = "Civil turbofan test-cell blade-tip vibration multi-station reduction and flutter model updater"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

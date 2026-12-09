@@ -1,0 +1,27 @@
+{
+  "engine_family": "CF-9613-TESTCELL",
+  "default_calibration": {
+    "version_id": "cal-v1.0",
+    "nominal_clearance_um": 1450.0,
+    "clearance_scale_um": 120.0,
+    "nominal_amp_um": 42.0,
+    "amp_scale_um": 18.0,
+    "nominal_harmonic_db": 68.0,
+    "harmonic_scale_db": 12.0,
+    "base_lr": 0.05,
+    "rpm_decay_rate": 0.00015,
+    "grad_clip_norm": 1.5,
+    "burst_z_threshold": 3.5,
+    "burst_damping_factor": 0.25,
+    "variance_floor": 1e-12
+  },
+  "intake": {
+    "missing_sentinels": [-9999.0, -999.0, 999999.0],
+    "rpm_band_edges": [2000.0, 5500.0, 9200.0, 13500.0],
+    "max_allowed_future_skew_ms": 0
+  },
+  "http": {
+    "host": "0.0.0.0",
+    "port": 8000
+  }
+}

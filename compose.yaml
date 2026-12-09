@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    ports:
+      - "18372:8000"
+    environment:
+      PYTHONPATH: /app/src
+      TIP_VIB_DB_PATH: /tmp/turbofan_tip_vib.sqlite3
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
