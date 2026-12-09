@@ -10,6 +10,16 @@ from turbofan_tip_vib.hangar_wal_store.contracts import (
     QuarantineRecord,
     RetractionOutcome,
     RollbackOutcome,
+    RoundAccumDelta,
+    RoundChunkOutcome,
+    RoundConcurrencyConflictError,
+    RoundNotFoundError,
+    RoundPublishError,
+    RoundPublishOutcome,
+    RoundSampleRecord,
+    RoundSessionError,
+    RoundSessionState,
+    RoundStateError,
 )
 from turbofan_tip_vib.hangar_wal_store.service import HangarWalStore
 
@@ -26,4 +36,14 @@ __all__ = [
     "QuarantineRecord",
     "RetractionOutcome",
     "RollbackOutcome",
+    "RoundAccumDelta",
+    "RoundChunkOutcome",
+    "RoundConcurrencyConflictError",
+    "RoundNotFoundError",
+    "RoundPublishError",
+    "RoundPublishOutcome",
+    "RoundSampleRecord",
+    "RoundSessionError",
+    "RoundSessionState",
+    "RoundStateError",
 ]

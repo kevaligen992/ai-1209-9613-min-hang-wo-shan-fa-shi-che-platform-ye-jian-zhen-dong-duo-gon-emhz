@@ -132,6 +132,20 @@ class TestCliAndHttpApi(unittest.TestCase):
         self.assertEqual(fault_data["status"], "ok")
         self.assertTrue(fault_data["parity"]["all_passed"])
 
+    def test_cli_round_replay_reports_exact_parity(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = run_cli(["round-replay", "--items", "40", "--seed", "5150"])
+        self.assertEqual(code, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["status"], "ok")
+        self.assertTrue(data["parity"]["exact_match"])
+        self.assertTrue(data["parity"]["sample_count_match"])
+        self.assertTrue(data["resumed"]["retry_same_chunk_deduplicated"])
+        self.assertTrue(data["republish_deduplicated"])
+        self.assertFalse(data["mid_round"]["publishable"])
+        self.assertGreater(len(data["mid_round"]["missing_stations"]), 0)
+
     def test_ephemeral_port_http_smoke(self) -> None:
         server = create_server("127.0.0.1", 0, self.coord)
         port = server.server_address[1]

@@ -52,3 +52,33 @@ class GateAdmissionResult:
             "harmonic_log_partition": self.harmonic_log_partition,
             "decision_count": len(self.station_decisions),
         }
+
+
+@dataclass(frozen=True)
+class RoundRiskReport:
+    """Mid-round flutter adjudication over the accumulated same-round sufficient statistics."""
+
+    verdict: str
+    provisional: bool
+    burst_detected: bool
+    risk_logit: float
+    clearance_mean_z: float
+    amp_mean_z: float
+    harmonic_mean_z: float
+    burst_z_threshold: float
+    covered_stations: tuple[str, ...]
+    missing_stations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "verdict": self.verdict,
+            "provisional": self.provisional,
+            "burst_detected": self.burst_detected,
+            "risk_logit": self.risk_logit,
+            "clearance_mean_z": self.clearance_mean_z,
+            "amp_mean_z": self.amp_mean_z,
+            "harmonic_mean_z": self.harmonic_mean_z,
+            "burst_z_threshold": self.burst_z_threshold,
+            "covered_stations": list(self.covered_stations),
+            "missing_stations": list(self.missing_stations),
+        }

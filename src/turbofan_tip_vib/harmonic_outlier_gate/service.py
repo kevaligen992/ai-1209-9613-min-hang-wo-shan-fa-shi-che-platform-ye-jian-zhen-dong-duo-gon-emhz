@@ -8,6 +8,7 @@ from turbofan_tip_vib.hangar_wal_store.contracts import CalibrationVersion, Ledg
 from turbofan_tip_vib.harmonic_outlier_gate.contracts import (
     GateAdmissionResult,
     HarmonicWeightReport,
+    RoundRiskReport,
     StaleVersionGateError,
     StationGateDecision,
 )
@@ -189,4 +190,41 @@ class HarmonicOutlierGateService:
             quarantined_reasons=tuple(quarantined_reasons),
             harmonic_log_partition=weight_report.log_partition,
             station_decisions=tuple(decisions),
+        )
+
+    def assess_round_risk(
+        self,
+        shard: ShardAccumulator,
+        calibration: CalibrationVersion,
+        covered_stations: Sequence[str],
+        expected_stations: Sequence[str],
+    ) -> RoundRiskReport:
+        """Adjudicate the in-round flutter verdict from accumulated same-round statistics.
+
+        The verdict stays provisional while any expected station has not yet reported,
+        because late stations shift the round means and can flip the determination.
+        """
+        means = shard.feature_means()
+        clearance_mean_z = means[1]
+        amp_mean_z = means[2]
+        harmonic_mean_z = means[3]
+        risk_logit = 2.0 * harmonic_mean_z + 0.5 * amp_mean_z - 0.1 * clearance_mean_z
+        burst_hit = (
+            abs(harmonic_mean_z) > calibration.burst_z_threshold
+            or abs(amp_mean_z) > calibration.burst_z_threshold
+        )
+        covered = tuple(sorted({str(s) for s in covered_stations}))
+        missing = tuple(sorted(set(expected_stations) - set(covered)))
+        provisional = bool(missing) or shard.active_count <= 0
+        return RoundRiskReport(
+            verdict="flutter_risk" if burst_hit else "nominal",
+            provisional=provisional,
+            burst_detected=burst_hit,
+            risk_logit=float(risk_logit),
+            clearance_mean_z=float(clearance_mean_z),
+            amp_mean_z=float(amp_mean_z),
+            harmonic_mean_z=float(harmonic_mean_z),
+            burst_z_threshold=float(calibration.burst_z_threshold),
+            covered_stations=covered,
+            missing_stations=missing,
         )

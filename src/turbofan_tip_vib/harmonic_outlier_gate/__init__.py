@@ -2,6 +2,7 @@ from turbofan_tip_vib.harmonic_outlier_gate.contracts import (
     GateAdmissionResult,
     HarmonicWeightReport,
     OutlierGateError,
+    RoundRiskReport,
     StaleVersionGateError,
     StationGateDecision,
 )
@@ -12,6 +13,7 @@ __all__ = [
     "HarmonicOutlierGateService",
     "HarmonicWeightReport",
     "OutlierGateError",
+    "RoundRiskReport",
     "StaleVersionGateError",
     "StationGateDecision",
 ]

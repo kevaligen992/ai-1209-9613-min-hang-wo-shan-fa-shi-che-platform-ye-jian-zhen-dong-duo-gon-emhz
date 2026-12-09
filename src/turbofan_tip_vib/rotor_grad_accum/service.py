@@ -115,23 +115,25 @@ class RotorGradAccumService:
         clipped_norm = math.sqrt(sum(g * g for g in clipped))
         return clipped, raw_norm, clipped_norm, True
 
-    def finalize_step(
+    def compute_step(
         self,
-        bucket_id: str,
+        bucket: RotorGradientBucket,
         current_weights: Sequence[float],
         calibration: CalibrationVersion,
     ) -> OptimizerStepResult:
+        """Pure step computation over an accumulated bucket (no shared-state mutation).
+
+        Used both by ``finalize_step`` (in-memory buckets) and by the same-round
+        continuation path, which reconstructs a bucket from persisted session sums.
+        """
         if len(current_weights) != 4:
             raise GradientAccumError("current_weights must have 4 elements")
-        bucket = self._buckets.get(bucket_id)
-        if bucket is None:
-            raise GradientAccumError(f"accumulator bucket {bucket_id} not found")
         if (
             bucket.calibration_rev != calibration.version_id
             or bucket.config_digest != calibration.config_digest
         ):
             raise StaleAccumulatorError(
-                f"cannot finalize bucket {bucket_id} with stale digest {bucket.config_digest}"
+                f"cannot finalize bucket {bucket.bucket_id} with stale digest {bucket.config_digest}"
             )
 
         w0 = (
@@ -142,7 +144,6 @@ class RotorGradAccumService:
         )
 
         if bucket.active_count <= 0:
-            del self._buckets[bucket_id]
             return OptimizerStepResult(
                 calibration_rev=calibration.version_id,
                 config_digest=calibration.config_digest,
@@ -176,7 +177,6 @@ class RotorGradAccumService:
             w0[2] + delta[2],
             w0[3] + delta[3],
         )
-        del self._buckets[bucket_id]
         return OptimizerStepResult(
             calibration_rev=calibration.version_id,
             config_digest=calibration.config_digest,
@@ -191,3 +191,18 @@ class RotorGradAccumService:
             updated_weights=updated,
             skipped_empty=False,
         )
+
+    def finalize_step(
+        self,
+        bucket_id: str,
+        current_weights: Sequence[float],
+        calibration: CalibrationVersion,
+    ) -> OptimizerStepResult:
+        if len(current_weights) != 4:
+            raise GradientAccumError("current_weights must have 4 elements")
+        bucket = self._buckets.get(bucket_id)
+        if bucket is None:
+            raise GradientAccumError(f"accumulator bucket {bucket_id} not found")
+        result = self.compute_step(bucket, current_weights, calibration)
+        del self._buckets[bucket_id]
+        return result

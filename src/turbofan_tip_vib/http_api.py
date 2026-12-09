@@ -4,14 +4,18 @@ import json
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from turbofan_tip_vib.coordinator import TestcellCoordinator
 from turbofan_tip_vib.hangar_wal_store import (
     CalibrationNotFoundError,
     IdempotencyConflictError,
     OptimisticLockError,
+    RoundNotFoundError,
+    RoundPublishError,
+    RoundStateError,
 )
+from turbofan_tip_vib.harmonic_outlier_gate import StaleVersionGateError
 from turbofan_tip_vib.testcell_vib_feed import StationFrame
 
 REGISTERED_ROUTES: tuple[dict[str, str], ...] = (
@@ -22,6 +26,11 @@ REGISTERED_ROUTES: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/testcell/ingest", "summary": "Ingest test-cell micro-batch"},
     {"method": "POST", "path": "/api/v1/frames/retract", "summary": "Retract late or faulty frame"},
     {"method": "GET", "path": "/api/v1/ledger/summary", "summary": "Ledger weights and quarantine totals"},
+    {"method": "POST", "path": "/api/v1/rounds/open", "summary": "Open or resume a same-round continuation session"},
+    {"method": "POST", "path": "/api/v1/rounds/chunk", "summary": "Upload one chunk of a round with sample-level idempotency"},
+    {"method": "GET", "path": "/api/v1/rounds/status", "summary": "Mid-round provisional weights, coverage, and publish adjudication"},
+    {"method": "POST", "path": "/api/v1/rounds/publish", "summary": "Adjudicated atomic publish of official round weights"},
+    {"method": "POST", "path": "/api/v1/rounds/abort", "summary": "Abort an open round session"},
 )
 
 
@@ -132,6 +141,85 @@ class TipVibRouter:
                 return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": str(exc)}
             except OptimisticLockError as exc:
                 return HTTPStatus.CONFLICT, {"error": "optimistic_lock_conflict", "detail": str(exc)}
+
+        if verb == "POST" and path == "/api/v1/rounds/open":
+            try:
+                round_id = str(payload["round_id"])
+                expected_stations = payload.get("expected_stations") or []
+                if not isinstance(expected_stations, list):
+                    raise ValueError("expected_stations must be a JSON list")
+                report = self._coord.open_round(round_id, [str(s) for s in expected_stations])
+                return HTTPStatus.OK, report.to_dict()
+            except (KeyError, TypeError, ValueError) as exc:
+                return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": str(exc)}
+            except IdempotencyConflictError as exc:
+                return HTTPStatus.CONFLICT, {"error": "idempotency_conflict", "detail": str(exc)}
+
+        if verb == "POST" and path == "/api/v1/rounds/chunk":
+            try:
+                round_id = str(payload["round_id"])
+                chunk_key = str(payload["chunk_key"])
+                raw_frames = payload.get("frames")
+                if not isinstance(raw_frames, list):
+                    raise ValueError("frames must be a JSON list")
+                frames = [StationFrame.from_dict(item) for item in raw_frames]
+                cutoff_ms = int(payload["window_cutoff_ms"])
+                batch_size = int(payload.get("batch_size", 8))
+                report = self._coord.ingest_round_chunk(
+                    round_id=round_id,
+                    frames=frames,
+                    chunk_key=chunk_key,
+                    window_cutoff_ms=cutoff_ms,
+                    batch_size=batch_size,
+                )
+                return HTTPStatus.OK, report.to_dict()
+            except (KeyError, TypeError, ValueError) as exc:
+                return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": str(exc)}
+            except RoundNotFoundError as exc:
+                return HTTPStatus.NOT_FOUND, {"error": "round_not_found", "detail": str(exc)}
+            except (RoundStateError, IdempotencyConflictError) as exc:
+                return HTTPStatus.CONFLICT, {"error": "round_conflict", "detail": str(exc)}
+
+        if verb == "GET" and path == "/api/v1/rounds/status":
+            query = parse_qs(urlparse(raw_path).query)
+            round_ids = query.get("round_id")
+            if not round_ids:
+                return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": "round_id query parameter required"}
+            try:
+                report = self._coord.round_status(round_ids[0])
+                return HTTPStatus.OK, report.to_dict()
+            except RoundNotFoundError as exc:
+                return HTTPStatus.NOT_FOUND, {"error": "round_not_found", "detail": str(exc)}
+
+        if verb == "POST" and path == "/api/v1/rounds/publish":
+            try:
+                round_id = str(payload["round_id"])
+                report = self._coord.publish_round(round_id)
+                return HTTPStatus.OK, report.to_dict()
+            except (KeyError, TypeError, ValueError) as exc:
+                return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": str(exc)}
+            except RoundNotFoundError as exc:
+                return HTTPStatus.NOT_FOUND, {"error": "round_not_found", "detail": str(exc)}
+            except RoundPublishError as exc:
+                return HTTPStatus.UNPROCESSABLE_ENTITY, {
+                    "error": "round_not_publishable",
+                    "detail": str(exc),
+                    "reasons": list(exc.reasons),
+                }
+            except (RoundStateError, StaleVersionGateError) as exc:
+                return HTTPStatus.CONFLICT, {"error": "round_conflict", "detail": str(exc)}
+
+        if verb == "POST" and path == "/api/v1/rounds/abort":
+            try:
+                round_id = str(payload["round_id"])
+                report = self._coord.abort_round(round_id)
+                return HTTPStatus.OK, report.to_dict()
+            except (KeyError, TypeError, ValueError) as exc:
+                return HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "detail": str(exc)}
+            except RoundNotFoundError as exc:
+                return HTTPStatus.NOT_FOUND, {"error": "round_not_found", "detail": str(exc)}
+            except RoundStateError as exc:
+                return HTTPStatus.CONFLICT, {"error": "round_conflict", "detail": str(exc)}
 
         return HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path, "method": verb}
 

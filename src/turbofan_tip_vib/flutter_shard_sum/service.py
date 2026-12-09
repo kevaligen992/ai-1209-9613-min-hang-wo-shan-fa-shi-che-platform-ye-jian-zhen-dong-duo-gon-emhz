@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
-from decimal import Decimal, ROUND_HALF_EVEN, getcontext
-from typing import Iterable, Sequence
+from contextlib import contextmanager
+from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from typing import Iterable, Iterator, Sequence
 
 from turbofan_tip_vib.blade_gap_masker.contracts import ScaledStationFeature
 from turbofan_tip_vib.flutter_shard_sum.contracts import (
@@ -12,7 +13,15 @@ from turbofan_tip_vib.flutter_shard_sum.contracts import (
     build_payload_digest,
 )
 
-getcontext().prec = 34
+REDUCTION_DECIMAL_PREC = 34
+
+
+@contextmanager
+def _reduction_ctx() -> Iterator[None]:
+    """Pin Decimal precision for reductions; the default context is thread-local."""
+    with localcontext() as ctx:
+        ctx.prec = REDUCTION_DECIMAL_PREC
+        yield
 QUANT_STEP = Decimal("1e-12")
 
 
@@ -42,6 +51,17 @@ class FlutterShardSumService:
         if len(model_weights) != 4:
             raise ShardReductionError("model_weights must contain exactly 4 parameters")
 
+        with _reduction_ctx():
+            return self._reduce_shard_inner(features, model_weights, shard_id, calibration_rev, config_digest)
+
+    def _reduce_shard_inner(
+        self,
+        features: Iterable[ScaledStationFeature],
+        model_weights: Sequence[float],
+        shard_id: str,
+        calibration_rev: str,
+        config_digest: str,
+    ) -> ShardAccumulator:
         w_dec = tuple(_to_dec(float(v)) for v in model_weights)
         ordered = self.canonicalize_features(features)
 
@@ -160,6 +180,14 @@ class FlutterShardSumService:
         if not shards:
             raise ShardReductionError("cannot merge empty shard sequence")
 
+        with _reduction_ctx():
+            return self._merge_shards_inner(shards, target_shard_id)
+
+    def _merge_shards_inner(
+        self,
+        shards: Sequence[ShardAccumulator],
+        target_shard_id: str,
+    ) -> ShardAccumulator:
         non_empty = [s for s in shards if s.calibration_rev or s.active_count > 0 or s.masked_count > 0]
         anchor = non_empty[0] if non_empty else shards[0]
         rev = anchor.calibration_rev
@@ -242,8 +270,9 @@ class FlutterShardSumService:
             raise ShardReductionError("values and masks length mismatch")
         q = Decimal(quantum)
         total = Decimal("0")
-        for val, active in zip(values, masks):
-            if not active or not math.isfinite(val):
-                continue
-            total += Decimal(str(val))
+        with _reduction_ctx():
+            for val, active in zip(values, masks):
+                if not active or not math.isfinite(val):
+                    continue
+                total += Decimal(str(val))
         return float(total.quantize(q, rounding=ROUND_HALF_EVEN))

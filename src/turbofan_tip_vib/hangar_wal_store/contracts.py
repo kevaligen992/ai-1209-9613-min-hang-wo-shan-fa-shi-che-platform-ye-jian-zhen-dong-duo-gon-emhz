@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from decimal import Decimal
+from typing import Any, Sequence
 
 
 class HangarStoreError(RuntimeError):
@@ -20,6 +21,30 @@ class IdempotencyConflictError(HangarStoreError):
 
 class CalibrationNotFoundError(HangarStoreError):
     """Raised when a requested calibration version does not exist."""
+
+
+class RoundSessionError(HangarStoreError):
+    """Base error for same-round continuation (同轮续算) session operations."""
+
+
+class RoundNotFoundError(RoundSessionError):
+    """Raised when a requested round session does not exist."""
+
+
+class RoundStateError(RoundSessionError):
+    """Raised when a round session is not in the required lifecycle state."""
+
+
+class RoundConcurrencyConflictError(RoundSessionError):
+    """Raised when a concurrent chunk commit altered the round sample registry; retryable."""
+
+
+class RoundPublishError(RoundSessionError):
+    """Raised when the system adjudicates a round as not publishable."""
+
+    def __init__(self, message: str, reasons: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.reasons = tuple(reasons)
 
 
 @dataclass(frozen=True)
@@ -142,3 +167,90 @@ class QuarantineRecord:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class RoundSampleRecord:
+    """One received sample inside a round; the (round_id, sample_id) pair is the dedup key."""
+
+    sample_id: str
+    sample_digest: str
+    frame_seq: int
+    station_id: str
+    active: bool
+
+
+@dataclass(frozen=True)
+class RoundAccumDelta:
+    """Exact Decimal sufficient-statistic delta contributed by one committed chunk."""
+
+    active_count: int
+    masked_count: int
+    sum_bias: Decimal
+    sum_clearance_z: Decimal
+    sum_amp_z: Decimal
+    sum_harmonic_z: Decimal
+    sum_label: Decimal
+    sum_rpm: Decimal
+    grad_bias: Decimal
+    grad_clearance: Decimal
+    grad_amp: Decimal
+    grad_harmonic: Decimal
+    station_counts: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RoundSessionState:
+    """Full persisted state of a same-round continuation session."""
+
+    round_id: str
+    version_id: str
+    config_digest: str
+    base_weights: tuple[float, float, float, float]
+    open_lock_rev: int
+    expected_stations: tuple[str, ...]
+    status: str
+    active_count: int
+    masked_count: int
+    chunks_committed: int
+    sum_bias: Decimal
+    sum_clearance_z: Decimal
+    sum_amp_z: Decimal
+    sum_harmonic_z: Decimal
+    sum_label: Decimal
+    sum_rpm: Decimal
+    grad_bias: Decimal
+    grad_clearance: Decimal
+    grad_amp: Decimal
+    grad_harmonic: Decimal
+    station_counts: dict[str, int]
+    created_ms: int
+    updated_ms: int
+    published_weights: tuple[float, float, float, float] | None
+    publish_delta: tuple[float, float, float, float] | None
+    publish_lock_rev: int | None
+    published_ms: int | None
+
+
+@dataclass(frozen=True)
+class RoundChunkOutcome:
+    round_id: str
+    chunk_key: str
+    deduplicated: bool
+    accepted_count: int
+    duplicate_count: int
+    active_count: int
+    masked_count: int
+    chunks_committed: int
+
+
+@dataclass(frozen=True)
+class RoundPublishOutcome:
+    round_id: str
+    deduplicated: bool
+    lock_rev: int
+    active_version: str
+    weights: tuple[float, float, float, float]
+    total_samples: int
+    sample_count: int
+    weight_delta: tuple[float, float, float, float]

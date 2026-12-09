@@ -30,6 +30,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("fault-replay", help="Run permutation, split-batch, masking, offset, and surge parity replay")
 
+    round_replay_p = sub.add_parser(
+        "round-replay",
+        help="Run same-round continuation replay: split/shuffled uploads, crash recovery, re-split retries, full-batch parity",
+    )
+    round_replay_p.add_argument("--items", type=int, default=48, help="Number of synthetic station readings")
+    round_replay_p.add_argument("--seed", type=int, default=9613, help="Synthetic data seed")
+
     serve_p = sub.add_parser("serve", help="Start ThreadingHTTPServer JSON API")
     serve_p.add_argument("--host", default="0.0.0.0", help="Bind host")
     serve_p.add_argument("--port", type=int, default=8000, help="Bind port")
@@ -55,6 +62,11 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "fault-replay":
             report = coord.run_fault_replay()
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report.get("status") == "ok" else 1
+
+        if args.command == "round-replay":
+            report = coord.run_round_replay(items=max(1, args.items), seed=args.seed)
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0 if report.get("status") == "ok" else 1
 
